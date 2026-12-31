@@ -7,6 +7,7 @@
 // 0.4: finds the wardrobe script by itself, in memory by its header. No game function is called for that.
 // 0.4.1: looks for the script only until it is found, and again when it is gone. Checks the game version before the hook.
 //    Loaded twice, the second copy does nothing.
+// 0.4.2: the nightwear stays as in the game unless the ini says UnderwearNude=1 (was the other way round).
 // Nothing is saved: what she wears is in the game's own save.
 #include "natives.h"
 #include <algorithm>
@@ -21,7 +22,7 @@
 #include <vector>
 #include "noted.h"
 
-#define VERSION "0.4.1"
+#define VERSION "0.4.2"
 typedef uint64_t u64; typedef uint32_t u32; typedef uint16_t u16; typedef uint8_t u8;
 static HMODULE g_module; static u8* g_base;
 static wchar_t g_ini[MAX_PATH], g_file[MAX_PATH];
@@ -146,7 +147,7 @@ static std::vector<u32> pieces(u32 list) {
 }
 // The game's own undies (it adds them under skirts and dresses), and the premade underwear (briefs, bra) and nightwear (the same briefs, white tank).
 // The tank is a normal piece too: it only goes with those briefs and nothing over them.
-static std::atomic<bool> g_undies{true}, g_nude{true}, g_asLeft{true};  // HideUndies, UnderwearNude, CompanionAsLeft
+static std::atomic<bool> g_undies{true}, g_nude{false}, g_asLeft{true};  // HideUndies, UnderwearNude, CompanionAsLeft
 static const u32 kUndies = 0x41102F7B, kBriefs = 0xA08C4EE2, kBra = 0x39D4343A, kNightTank = 0x62D2E13B;
 static bool overUnderwear(u32 k) { return k == 0x1D4C528A || k == 0x917311A8 || k == 0xA0E3AB7F || k == 0x4E347DC1 || onePiece(k); }  // pants, shorts, skirts, leggings
 static bool alwaysOff(u32 id, const std::vector<u32>& all) {
@@ -304,7 +305,7 @@ static void readIni() {                               // only if the file has ch
     if (read && !CompareFileTime(&a.ftLastWriteTime, &last)) return;
     read = true; last = a.ftLastWriteTime;
     g_undies = GetPrivateProfileIntW(L"UndressEverything", L"HideUndies", 1, g_ini) != 0;
-    g_nude = GetPrivateProfileIntW(L"UndressEverything", L"UnderwearNude", 1, g_ini) != 0;
+    g_nude = GetPrivateProfileIntW(L"UndressEverything", L"UnderwearNude", 0, g_ini) != 0;
     g_asLeft = GetPrivateProfileIntW(L"UndressEverything", L"CompanionAsLeft", 1, g_ini) != 0;
     static int was = -1;
     const bool watch = GetPrivateProfileIntW(L"UndressEverything", L"OnlyWatch", 0, g_ini) != 0;

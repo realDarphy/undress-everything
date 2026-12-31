@@ -132,7 +132,8 @@ static void part5() {                                  // the three switches
         who_ = 0; ck("playing Lucia, Jason: the same", check(4, {HAT, JEANS}, 0) && is({HAT, JEANS}));
         ini("HideUndies", "0"); ini("UnderwearNude", "0"); ini("CompanionAsLeft", "0"); next(2.6); break;
     case 2: ck("HideUndies=0: undies stay", check(0, {HAT, TEE, SKIRT}, 0) && is({HAT, TEE, SKIRT, GUNDIES}));
-        ck("UnderwearNude=0: both outfits as in the game", check(0, {HAT, SBRIEFS, WTANK}, 0) && is({HAT, SBRIEFS, WTANK}));
+        ck("UnderwearNude=0: both outfits as in the game", check(0, {HAT, SBRIEFS, WTANK}, 0) && is({HAT, SBRIEFS, WTANK}) && check(0, {HAT, SBRIEFS, BALBRA}, 0) && is({HAT, SBRIEFS, BALBRA}));
+        ck("the bra the game puts on her in bed stays too", check(0, {HAT, JEANS, BALBRA}, 0) && is({HAT, JEANS, BALBRA}));
         ck("she herself still gets no fillers", check(0, {HAT}, 0) && is({HAT}));
         who_ = 4; ck("CompanionAsLeft=0: Lucia is filled in as always", check(0, {HAT}, 0) && is({HAT, TANK, SHORTS}));
     default: done(); }
@@ -249,7 +250,8 @@ static void part11() {
     switch (step) {
     case 0: loaded(); next(3); break;
     case 1: ck("on without an ini", all(0x1A, 0x90)); dress(0, {HAT});
-        ck("undies and underwear off by default", check(0, {HAT, TEE, SKIRT, GUNDIES}, 0) && is({HAT, TEE, SKIRT}) && check(0, {HAT, SBRIEFS, BALBRA}, 0) && is({HAT}));
+        ck("undies off by default", check(0, {HAT, TEE, SKIRT, GUNDIES}, 0) && is({HAT, TEE, SKIRT}));
+        ck("underwear and nightwear stay by default", check(0, {HAT, SBRIEFS, BALBRA}, 0) && is({HAT, SBRIEFS, BALBRA}) && check(0, {HAT, SBRIEFS, WTANK}, 0) && is({HAT, SBRIEFS, WTANK}));
         who_ = 4; ck("the companion stays as she was left", check(0, {HAT}, 0) && is({HAT})); who_ = 0;
         { FILE* f = fopen("undresseverything_log.txt", "rb"); ck("no log", !f); if (f) fclose(f); }
     default: done(); }
