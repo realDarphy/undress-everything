@@ -8,6 +8,7 @@
 // 0.4.1: looks for the script only until it is found, and again when it is gone. Checks the game version before the hook.
 //    Loaded twice, the second copy does nothing.
 // 0.4.2: the nightwear stays as in the game unless the ini says UnderwearNude=1 (was the other way round).
+// 0.4.3: a jacket the game takes off for body armor comes back when only the armor is taken off.
 // Nothing is saved: what she wears is in the game's own save.
 #include "natives.h"
 #include <algorithm>
@@ -22,7 +23,7 @@
 #include <vector>
 #include "noted.h"
 
-#define VERSION "0.4.2"
+#define VERSION "0.4.3"
 typedef uint64_t u64; typedef uint32_t u32; typedef uint16_t u16; typedef uint8_t u8;
 static HMODULE g_module; static u8* g_base;
 static wchar_t g_ini[MAX_PATH], g_file[MAX_PATH];
@@ -71,17 +72,19 @@ struct List { u32 room, n; Piece* p; };
 typedef bool (*CheckFn)(u32, u8*, Piece*, Piece*, Piece*, u32);
 typedef List* (*ListFn)(u32);
 typedef bool (*RemoveFn)(u32, u32);                  // piece, list
+typedef bool (*InsertFn)(const Piece*, u32, bool, bool);
 typedef u8* (*ResolveFn)(const u64*);
 typedef u8* (*IndexFn)(u32);
 typedef void (*PlayerFn)(u64*);
 typedef void (*KindFn)(u32*, u32);
-static CheckFn oCheck; static ListFn listOf; static RemoveFn removeFrom; static ResolveFn resolve;
+static CheckFn oCheck; static ListFn listOf; static RemoveFn removeFrom; static InsertFn insertInto; static ResolveFn resolve;
 static IndexFn modelInfo, metadata; static PlayerFn playerRef; static KindFn kindOf;
 struct Site { u32 at; u8 b[8]; const char* what; };
 static const Site kSites[] = {
     {0x2772770, {0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, "outfit check"},
     {0x1143140, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8D}, "outfit list"},
     {0x2777040, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x89}, "take out of a list"},
+    {0x1D8E120, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54}, "put into a list"},
     {0x5172940, {0xC5, 0xF8, 0x57, 0xC0, 0x48, 0x89, 0xCA, 0xC5}, "player"},
     {0x4E59150, {0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D}, "metadata"},
     {0x4E929D0, {0x81, 0xE1, 0xFF, 0xFF, 0x3F, 0, 0x81, 0xF9}, "model"},
@@ -139,10 +142,13 @@ static std::vector<u32> worn(u8* ped) {
     }
     return ids;
 }
+static std::vector<Piece> full(u32 list) {
+    List* l = listOf(list);
+    return l && l->p && l->n <= 255 ? std::vector<Piece>(l->p, l->p + l->n) : std::vector<Piece>();
+}
 static std::vector<u32> pieces(u32 list) {
     std::vector<u32> v;
-    List* l = listOf(list);
-    if (l && l->p && l->n <= 255) for (u32 i = 0; i < l->n; ++i) v.push_back(l->p[i].id);
+    for (const Piece& p : full(list)) v.push_back(p.id);
     return v;
 }
 // The game's own undies (it adds them under skirts and dresses), and the premade underwear (briefs, bra) and nightwear (the same briefs, white tank).
@@ -167,6 +173,27 @@ static bool topless(const std::vector<u32>& v) {       // these clothes: no top 
 static bool has(const std::vector<u32>& v, u32 id) { for (u32 x : v) if (x == id) return true; return false; }
 static std::string text(const std::vector<u32>& v) { std::string s; for (u32 x : v) s += hex(x); return s.empty() ? " none" : s; }
 
+// Body armor: the game takes the jacket off for it and forgets it. Remembered here, in memory only, until the armor goes or she changes her clothes.
+static bool armor(u32 id) { return id == 0xAA9DECEF || id == 0x63EEBFA8 || id == 0xCF6B169F; }  // black (Lucia, Jason), brown
+static struct { u32 name = 0; std::vector<Piece> jackets; std::vector<u32> rest; } g_under;     // whose, what came off, the other clothes. Under g_lock
+static std::vector<Piece> jacketsBack(u32 name, u32 pick, const std::vector<Piece>& before, const std::vector<u32>& now) {  // what has to be put into this list
+    const Kinds all; std::vector<Piece> jackets, back; std::vector<u32> rest; bool on = false, over = false;
+    for (const Piece& p : before) if (!armor(p.id) && outer(kind(p.id))) jackets.push_back(p);
+    for (u32 id : now) {
+        const u32 k = kind(id);
+        if (armor(id)) on = true;
+        else if (outer(k)) over = true;
+        else if (onePiece(k) || all.isTop(k) || all.isBottom(k)) rest.push_back(id);
+    }
+    std::sort(rest.begin(), rest.end());
+    EnterCriticalSection(&g_lock);
+    if (on) { if (armor(pick) && !jackets.empty()) { g_under.name = name; g_under.jackets = jackets; g_under.rest = rest; } }
+    else if (!pick && !over && g_under.name == name && g_under.rest == rest) back = g_under.jackets;  // kept: the game may ask again before it dresses her
+    else g_under.jackets.clear();
+    LeaveCriticalSection(&g_lock);
+    return back;
+}
+
 // ---- the one hook ----
 static std::atomic<bool> g_on{false};
 static std::atomic<u8*> g_preview{nullptr}; static std::atomic<u32> g_previewAt{0};  // only for the log
@@ -185,7 +212,8 @@ static bool onCheck(u32 list, u8* ped, Piece* chosen, Piece* top, Piece* bottom,
     }
     if (!whose) { ++t_inside; const bool r = oCheck(list, ped, chosen, top, bottom, settings); --t_inside; return r; }
 
-    const std::vector<u32> before = pieces(list);
+    const std::vector<Piece> whole = full(list);
+    std::vector<u32> before; for (const Piece& p : whole) before.push_back(p.id);
     const u32 pick = chosen ? chosen->id : 0;         // 0: something is being taken off, or a whole outfit
     ++t_inside; const bool ok = oCheck(list, ped, chosen, top, bottom, settings); --t_inside;
     const std::vector<u32> after = pieces(list);
@@ -202,11 +230,15 @@ static bool onCheck(u32 list, u8* ped, Piece* chosen, Piece* top, Piece* bottom,
     }
     const bool watch = g_watch;
     if (!watch) for (u32 id : out) removeFrom(id, list);
+    std::vector<u32> back;
+    if (*whose == 'L') { EnterCriticalSection(&g_lock); g_under.jackets.clear(); LeaveCriticalSection(&g_lock); }  // another save
+    if (*whose == 'P' && ok && !watch) for (const Piece& p : jacketsBack(person(me).name, pick, whole, pieces(list))) if (insertInto(&p, list, false, false)) back.push_back(p.id);
     if (*whose == 'p') { g_previewAt = look<u32>(ped + 0x9C); g_preview = ped; }
     if (g_log) {
         char b[160]; snprintf(b, sizeof b, "check %s (list %X, from %llX, settings %u, picked %08X): %s", whose, list,
                               static_cast<unsigned long long>(from), settings, pick, ok ? "yes" : "REFUSED");
         note(std::string(b) + "\n                before:" + text(before) + "\n                added:" + text(added) + (watch ? "\n                would be taken out:" : "\n                taken out again:") + text(out) +
+             (back.empty() ? "" : "\n                back after the body armor:" + text(back)) +
              (watch || out.empty() ? "" : "\n                left:" + text(pieces(list))));  // must not have the pieces taken out any more
     }
     return ok;
@@ -349,7 +381,7 @@ static DWORD WINAPI early(LPVOID) {                   // the game dresses her wh
         return 0;
     }
     for (const Site& s : kSites) { foreign = false; there(s, &foreign); if (foreign) say("another mod hooks \"%s\" too, going on", s.what); }
-    listOf = reinterpret_cast<ListFn>(g_base + 0x1143140); removeFrom = reinterpret_cast<RemoveFn>(g_base + 0x2777040);
+    listOf = reinterpret_cast<ListFn>(g_base + 0x1143140); removeFrom = reinterpret_cast<RemoveFn>(g_base + 0x2777040); insertInto = reinterpret_cast<InsertFn>(g_base + 0x1D8E120);
     resolve = reinterpret_cast<ResolveFn>(g_base + 0x526E340);
     modelInfo = reinterpret_cast<IndexFn>(g_base + 0x4E929D0); playerRef = reinterpret_cast<PlayerFn>(g_base + 0x5172940);
     kindOf = reinterpret_cast<KindFn>(g_base + 0x3EB11F0); metadata = reinterpret_cast<IndexFn>(g_base + 0x4E59150);

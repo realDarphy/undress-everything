@@ -2,7 +2,7 @@
 
 Two small plugins for GTA VI story mode on PC, game build 1.0.2.1. Contains nudity.
 
-- **Undress Everything 0.4.2** takes any single piece of clothing off in the wardrobe, with the game's own button. Nothing is added back.
+- **Undress Everything 0.4.3** takes any single piece of clothing off in the wardrobe, with the game's own button. Nothing is added back.
 - **Undress Jacket Fix 0.10** repairs the holes in Lucia's body under open biker jackets and the missing bust under some cropped tanks.
 
 Both only change the running game, no game file is touched. Not tested in missions.

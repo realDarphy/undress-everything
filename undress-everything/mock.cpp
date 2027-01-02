@@ -1,6 +1,7 @@
 // Stand-in for ViceHook and the game. 1 the rules, 2 script changed by something else, 3 hook refused, 4 only watching, 5 the switches,
 // 6 every outfit check from real logs (replay.txt), 7 random outfits and a full log, 8 script changed by something else later on, 9 switched off, 10 unknown game version, 11 no ini,
 // 12 the script unloaded, loaded elsewhere, loaded in pieces, 13 two copies of it, one broken,
+// 16 body armor and the jacket,
 // 14 version and game code known late, 15 the plugin loaded twice, and one script after the other
 #include <windows.h>
 #include <cstdint>
@@ -26,6 +27,7 @@ static void sync() { L.p = store.data(); L.n = (u32)store.size(); }
 static bool in(u32 k) { for (auto& p : store) if (p.id == k) return true; return false; }
 static List* f_list(u32 l) { sync(); return l == 0x10005 ? &L : 0; }
 static bool f_remove(u32 k, u32 l) { if (l != 0x10005) return false; for (size_t i = 0; i < store.size(); ++i) if (store[i].id == k) { store.erase(store.begin() + i); sync(); return true; } sync(); return false; }
+static bool f_insert(const Piece* p, u32 l, bool, bool) { if (l != 0x10005 || in(p->id)) return false; store.push_back(*p); sync(); return true; }
 static const std::vector<u32>* given = nullptr;       // set: the check leaves exactly this list
 static bool f_check(u32 l, u8* ped, Piece* c, Piece* a, Piece* b, u32 fl) {   // fills in what is missing, like the game
     ++checks;
@@ -179,6 +181,36 @@ static void part15() {
     case 3: ck("gone: the other one is found and changed", prog == two && all(0x1A, 0x90) && said("loaded again") == 1);
     default: done(); }
 }
+static void part16() {                                 // the lists as in the log of 2 January 2027
+    const u32 VEST = 0xAA9DECEF, BROWN = 0xCF6B169F, HOODIE = 0x200; kinds[HOODIE] = 0x70D4BE6A; kinds[VEST] = JACKETS;  // in case the game counts it as one
+    auto on = [&](std::vector<u32> w, u32 vest) { w.push_back(vest); return check(0, w, vest); };
+    switch (step) {
+    case 0: loaded(); next(3); break;
+    case 1:
+        ck("armor on: nothing added", on({JEANS, JACKET, BRA, HAT}, VEST) && is({JEANS, JACKET, BRA, HAT, VEST}));
+        ck("dressed without the jacket", check(0, {JEANS, BRA, HAT, VEST}, 0) && is({JEANS, BRA, HAT, VEST}));
+        store.clear(); ck("armor off: the jacket is back", check(0, {JEANS, BRA, HAT}, 0) && is({JEANS, JACKET, BRA, HAT}));
+        ck("worn the way it was", store.back().id == JACKET && store.back().way == 1);
+        ck("asked again without it: back too", check(0, {HAT, BRA, JEANS}, 0) && is({JEANS, JACKET, BRA, HAT}));
+        ck("she is dressed in it", check(0, {JEANS, JACKET, BRA, HAT}, 0) && is({JEANS, JACKET, BRA, HAT}));
+        ck("jacket taken off after that: stays off", check(0, {JEANS, BRA, HAT}, 0) && is({JEANS, BRA, HAT}));
+        on({JEANS, BRA}, VEST); ck("no jacket before the armor: none after it", check(0, {JEANS, BRA}, 0) && is({JEANS, BRA}));
+        on({JEANS, JACKET}, VEST); ck("topless under it: only the jacket is back", check(0, {JEANS}, 0) && is({JEANS, JACKET}));
+        check(0, {JEANS, JACKET}, 0); on({JEANS, HOODIE, TEE}, VEST); on({JEANS, TEE}, BROWN); ck("other armor in between, hoodie", check(0, {JEANS, TEE}, 0) && is({JEANS, TEE, HOODIE}));
+        check(0, {JEANS, TEE, HOODIE}, 0); on({JEANS, JACKET, BRA}, VEST); ck("other clothes on since then: not added", check(0, {JEANS, TEE}, 0) && is({JEANS, TEE}));
+        ck("and forgotten", check(0, {JEANS, BRA}, 0) && is({JEANS, BRA}));
+        on({JEANS, JACKET, BRA}, VEST); ck("something picked instead: not added", check(0, {JEANS, BRA, HAT}, HAT) && is({JEANS, BRA, HAT}));
+        on({JEANS, JACKET, BRA}, VEST); ck("another jacket picked: only that one", check(0, {JEANS, BRA, HOODIE}, HOODIE) && is({JEANS, BRA, HOODIE}));
+        on({JEANS, JACKET, BRA}, VEST); ck("the preview and strangers aren't touched", check(1, {JEANS, BRA}, 0) && is({JEANS, BRA}) && check(2, {JEANS, BRA}, 0) && is({JEANS, BRA}));
+        who_ = 4; ck("playing Jason: he doesn't get her jacket", check(4, {JEANS, BRA}, 0) && is({JEANS, BRA}));
+        check(4, {JEANS, TEE, JACKET, 0x63EEBFA8}, 0x63EEBFA8); ck("Jason's own comes back", check(4, {JEANS, TEE}, 0) && is({JEANS, TEE, JACKET}));
+        who_ = 0; on({JEANS, JACKET, BRA}, VEST); who_ = 3; check(0, {HAT}, 0); who_ = 0; ck("another save loaded: forgotten", check(0, {JEANS, BRA}, 0) && is({JEANS, BRA}));
+        on({JEANS, JACKET, BRA}, VEST); refuse = true; ck("refused: not touched", !check(0, {JEANS, BRA}, 0) && is({JEANS, BRA})); refuse = false;
+        ini("OnlyWatch", "1"); next(4.5); break;
+    case 2: on({JEANS, JACKET, BRA}, VEST); ck("only watching: not added", check(0, {JEANS, BRA}, 0) && is({JEANS, BRA}));
+        { FILE* f = fopen("undresseverything_log.txt", "rb"); static char b[40000]; if (f) { fread(b, 1, 39999, f); fclose(f); } ck("in the log", strstr(b, "back after the body armor: 00000108")); }
+    default: done(); }
+}
 static std::vector<u32> ids(const std::string& s) { std::vector<u32> v; for (size_t i = 0; i + 8 <= s.size(); i += 9) v.push_back((u32)strtoul(s.substr(i, 8).c_str(), 0, 16)); return v; }
 static void part6() {                                  // lines: kind <id> <kind>, or <whose> <picked> <answer> | before | after | expected
     static int cases = 0, bad = 0;
@@ -283,7 +315,7 @@ X void logLine(const char* s) { EnterCriticalSection(&cs); told += s; told += '\
 X void nativeInit(u64 i) { id = i; } X void nativePush64(u64) {}
 X u64* nativeCall() { memset(ret, 0, sizeof ret); return ret; }
 X int hookInstall(HMODULE, void* t, void* d, void** o, const void*, int) { if (part == 3) return 0; memcpy(o, (u8*)t + 2, 8); memcpy((u8*)t + 2, &d, 8); return 1; }
-X void scriptWait(DWORD ms) { Sleep(ms < 10 ? 10 : ms > 100 ? 100 : ms); const double t = (GetTickCount() - t0) / 1000.0; if (t < 1 || t < nextT) return; static void (*const all[])() = {part1, part2, part3, part4, part5, part6, part7, part8, part9, part9, part11, part12, part13, part14, part15}; all[part - 1](); }
+X void scriptWait(DWORD ms) { Sleep(ms < 10 ? 10 : ms > 100 ? 100 : ms); const double t = (GetTickCount() - t0) / 1000.0; if (t < 1 || t < nextT) return; static void (*const all[])() = {part1, part2, part3, part4, part5, part6, part7, part8, part9, part9, part11, part12, part13, part14, part15, part16}; all[part - 1](); }
 X void prepare(int p) { InitializeCriticalSection(&cs); if (p == 10) version = 0x1234; if (p == 14) version = 0; }
 X void run(int p) {
     part = p; t0 = GetTickCount(); setvbuf(stdout, 0, _IONBF, 0);
@@ -291,7 +323,7 @@ X void run(int p) {
     static Ped peds[5]; memset(cells, 0xFF, sizeof cells); table_.first = peds[0].comp; table_.size = sizeof(Ped);
     *(u32*)(G + 0xABBEECC) = 8; *(u64*)(G + 0xABBEED8) = (u64)cells; *(u64*)(G + 0xABBEEE8) = (u64)&table_;
     for (int i = 0; i < 5; ++i) { Ped* q = P[i] = peds + i; *(u32*)(q->b + 0x9C) = 0x60000 | (i + 1); cells[(i + 1) * 8 + 7] = (uint16_t)i; *(u8**)(q->b + 0x20) = q->draw; *(u32*)(q->draw + 0x5C) = i + 1; *(u64*)(q->info + 0x60) = i < 2 ? 0x6B13 : 0x999 + i; q->name = i < 2 ? 0xD058819F : i == 4 ? 0x072B3FF4 : 0x55; *(u32**)(q->meta + 0x58) = &q->name; }
-    stub(0x2772770, (void*)f_check); stub(0x1143140, (void*)f_list); stub(0x2777040, (void*)f_remove); stub(0x526E340, (void*)f_resolve); 
+    stub(0x2772770, (void*)f_check); stub(0x1143140, (void*)f_list); stub(0x2777040, (void*)f_remove); stub(0x1D8E120, (void*)f_insert); stub(0x526E340, (void*)f_resolve); 
     stub(0x4E929D0, (void*)f_model); stub(0x4E59150, (void*)f_meta); stub(0x5172940, (void*)f_player); stub(0x3EB11F0, (void*)f_kind);
     static u32 tops[] = {TOP, BRAS, JACKETS, DRESSES, 0xB7174333, 0x96B79275, 0x690FFEE0, 0x70D4BE6A}, bottoms[] = {PANTS, HOTP, UNDER, DRESSES, 0xA0E3AB7F, 0x4E347DC1}, none[] = {0x98};
     auto set = [](u32 a, u32* l, u32 n) { *(u32*)(G + a) = n; *(u32**)(G + a + 4) = l; };

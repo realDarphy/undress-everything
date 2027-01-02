@@ -9,7 +9,7 @@ open(t, 'w', encoding='utf8').write('#define TESTBUILD\n' + open('undresseveryth
 try: plugin(t, os.path.join(work, 'UndressTest.asi'))
 finally: os.remove(t)
 run(CXX + ['-shared', 'mock.cpp', '-o', os.path.join(work, 'ViceHook.dll')]); run(CXX + ['host.cpp', '-o', os.path.join(work, 'host.exe')])
-NAMES = ['rules', 'script changed', 'hook refused', 'only watch', 'switches', 'real logs', 'random outfits', 'script changed later', 'switched off', 'unknown version', 'no ini', 'loaded elsewhere', 'two copies', 'version known late', 'loaded twice']
+NAMES = ['rules', 'script changed', 'hook refused', 'only watch', 'switches', 'real logs', 'random outfits', 'script changed later', 'switched off', 'unknown version', 'no ini', 'loaded elsewhere', 'two copies', 'version known late', 'loaded twice', 'body armor']
 INI = {4: 'OnlyWatch=1\nLog=0\n', 6: 'Log=1\nUnderwearNude=1\n', 7: 'Log=1\nUnderwearNude=1\n', 9: 'Enabled=0\n', 11: None}
 def job(part):
     d = os.path.join(work, 'part%d' % part); os.mkdir(d)
